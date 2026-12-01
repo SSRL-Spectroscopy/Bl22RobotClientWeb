@@ -2,7 +2,7 @@
 reference foil and FY filter.
 
 Written from the older C# client (reference/csharp/MasterScan.cs and
-helpers.cs). Everything here is plain calculation and table lookup; nothing
+helpers.cs); the ion chamber gases no longer follow it. Everything here is plain calculation and table lookup; nothing
 talks to the control server.
 
 Tables and mappings are files in config/, read when the backend starts:
@@ -10,6 +10,8 @@ Tables and mappings are files in config/, read when the backend starts:
   xray_fluorescence_lines.csv  fluorescence lines per edge
   reference_foils.json         measured element/edge -> reference foil
   fy_filters.json              measured element -> filter for the PIPS detector
+  gas_mixer/i0.json, i1.json, i2.json
+                               mid energy of the scan -> gases of one ion chamber
 
 Edges are written as the portal writes them (K, L1, L2, L3) everywhere in the
 backend. The tables and the control server write L-3; see table_edge().
@@ -150,6 +152,7 @@ class Science:
         self._lines = _load_lines(folder / "xray_fluorescence_lines.csv")
         self._foils = _load_json(folder / "reference_foils.json")
         self._filters = _load_json(folder / "fy_filters.json")
+        self._gas = tuple(_load_gas_rules(folder / "gas_mixer" / name) for name in GAS_FILES)
         for element, entry in self._foils.items():
             if not isinstance(entry, dict) or "default" not in entry:
                 raise ScienceError(f"reference_foils.json: {element} needs a 'default' entry")
@@ -184,6 +187,10 @@ class Science:
 
     def fy_filter(self, element: str) -> str:
         return self._filters.get(element, "")
+
+    def gas_mix(self, mid_energy: float) -> str:
+        """The arguments of BEAMLINE AUTO_GAS_FILL for a scan around this energy."""
+        return gas_mix(self._gas, mid_energy)
 
     # ---- one measurement ----------------------------------------------------
 
@@ -240,7 +247,7 @@ class Science:
             detune_factor=detune_factor(mid, crystal),
             slit_v=slit_v,
             slit_h=slit_h,
-            gas_mix=gas_mix(mid),
+            gas_mix=self.gas_mix(mid),
             foil_element=foil_element,
             foil_edge=foil_edge,
             fy_filter=self.fy_filter(element) if is_tfy else "",
@@ -283,21 +290,118 @@ def detune_factor(mid_energy: float, crystal: str) -> float:
     return 0.2
 
 
-def gas_mix(mid_energy: float) -> str:
-    """Gases and pressures for the three ion chambers, as the arguments of
-    BEAMLINE AUTO_GAS_FILL: gas 1, pressure 1, gas 2, pressure 2 per chamber."""
-    n, a = "NITROGEN", "ARGON"
-    if mid_energy < 7000:
-        chambers = ((n, "1.1", n, "0"), (n, "1.6", n, "0"), (n, "2.1", n, "0"))
-    elif mid_energy < 12000:
-        chambers = ((n, "1.5", n, "0"), (n, "2.5", n, "0"), (n, "3.0", n, "0"))
-    elif mid_energy < 18000:
-        chambers = ((n, "3.0", n, "0"), (a, "1.0", n, "2.0"), (a, "1.0", n, "2.0"))
-    elif mid_energy < 32000:
-        chambers = ((a, "1.0", n, "2.0"), (n, "1.0", a, "2.0"), (n, "1.0", a, "2.0"))
-    else:
-        chambers = ((n, "1.0", a, "2.0"),) * 3
-    return " ".join(" ".join(chamber) for chamber in chambers)
+# ---- ion chamber gases ------------------------------------------------------------
+
+# One rule file per ion chamber, in the order of the AUTO_GAS_FILL arguments.
+GAS_FILES = ("i0.json", "i1.json", "i2.json")
+# Key in a rule -> the gas as the control server writes it.
+_GASES = (("helium_bar", "HELIUM"), ("nitrogen_bar", "NITROGEN"), ("argon_bar", "ARGON"))
+
+# High voltage of an ion chamber (V). With more than HV_HELIUM_ABOVE bar of
+# helium in a chamber, that chamber gets the lower voltage.
+HV_DEFAULT = 2000.0
+HV_HELIUM = 1000.0
+HV_HELIUM_ABOVE = 0.5
+
+# What the control server's gas mixer accepts (GasMixer.cs). A fill outside
+# these limits fails in the middle of a run, so the files are checked at start.
+_GAS_MAX_TOTAL = 3.0  # bar, all gases of one chamber together
+_GAS_MIN_SINGLE = 0.8  # bar, a chamber filled with one gas
+_GAS_MIN_PART = 0.2  # bar, the smaller part of a two-gas fill
+
+
+@dataclass(frozen=True)
+class GasRule:
+    """The fill of one ion chamber for mid energies from e_min up to e_max."""
+
+    e_min: float
+    e_max: float
+    fills: tuple[tuple[str, float], ...]  # (gas, bar): one or two gases
+    helium: float
+
+    @property
+    def voltage(self) -> float:
+        return HV_HELIUM if self.helium > HV_HELIUM_ABOVE else HV_DEFAULT
+
+    @property
+    def argument(self) -> str:
+        """Gas 1, pressure 1, gas 2, pressure 2. Pressure 2 is 0 for a single
+        gas; the control server then ignores gas 2 but still wants it."""
+        gas1, bar1 = self.fills[0]
+        gas2, bar2 = self.fills[1] if len(self.fills) > 1 else (gas1, 0.0)
+        return f"{gas1} {num(bar1)} {gas2} {num(bar2)}"
+
+
+def _gas_rule(rules: tuple[GasRule, ...], mid_energy: float) -> GasRule:
+    """The rule whose range holds the energy; outside every range (below the
+    first, above the last, in a gap) the rule with the nearest range."""
+    for rule in rules:
+        if rule.e_min <= mid_energy < rule.e_max:
+            return rule
+    return min(rules, key=lambda r: r.e_min - mid_energy if mid_energy < r.e_min else mid_energy - r.e_max)
+
+
+def gas_mix(chambers: tuple[tuple[GasRule, ...], ...], mid_energy: float) -> str:
+    """The arguments of BEAMLINE AUTO_GAS_FILL: gas 1, pressure 1, gas 2,
+    pressure 2 for each of the three ion chambers, then the high voltage of
+    each chamber."""
+    chosen = [_gas_rule(rules, mid_energy) for rules in chambers]
+    return " ".join([rule.argument for rule in chosen] + [num(rule.voltage) for rule in chosen])
+
+
+def _load_gas_rules(path: Path) -> tuple[GasRule, ...]:
+    name = f"{path.parent.name}/{path.name}"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ScienceError(f"{name}: {exc}") from exc
+    entries = data.get("fills") if isinstance(data, dict) else None
+    if not isinstance(entries, list) or not entries:
+        raise ScienceError(f"{name} must contain a list 'fills' with at least one rule")
+
+    def number(entry: dict, key: str, where: str) -> float:
+        value = entry.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ScienceError(f"{name}: {where} needs a number for '{key}'")
+        return float(value)
+
+    rules = []
+    for index, entry in enumerate(entries, start=1):
+        where = f"rule {index}"
+        if not isinstance(entry, dict):
+            raise ScienceError(f"{name}: {where} must be an object")
+        e_min = number(entry, "energy_min_eV", where)
+        e_max = number(entry, "energy_max_eV", where)
+        where = f"the rule for {num(e_min)} to {num(e_max)} eV"
+        if e_min >= e_max:
+            raise ScienceError(f"{name}: {where} needs energy_min_eV below energy_max_eV")
+        bars = [(gas, number(entry, key, where)) for key, gas in _GASES]
+        if any(bar < 0 for _, bar in bars):
+            raise ScienceError(f"{name}: {where} has a negative pressure")
+        fills = tuple((gas, bar) for gas, bar in bars if bar > 0)
+        total = sum(bar for _, bar in fills)
+        if not fills:
+            raise ScienceError(f"{name}: {where} fills no gas")
+        if len(fills) > 2:
+            raise ScienceError(f"{name}: {where} uses three gases; the control server fills at most two")
+        if total > _GAS_MAX_TOTAL + 1e-9:
+            raise ScienceError(f"{name}: {where} adds up to {num(total)} bar; the most is {num(_GAS_MAX_TOTAL)} bar")
+        if len(fills) == 1 and total < _GAS_MIN_SINGLE:
+            raise ScienceError(
+                f"{name}: {where} fills {num(total)} bar of one gas; the least is {num(_GAS_MIN_SINGLE)} bar"
+            )
+        if len(fills) == 2 and min(bar for _, bar in fills) < _GAS_MIN_PART:
+            raise ScienceError(f"{name}: {where} has a gas below {num(_GAS_MIN_PART)} bar, the least that can be filled")
+        rules.append(GasRule(e_min, e_max, fills, dict(bars)["HELIUM"]))
+
+    rules.sort(key=lambda rule: rule.e_min)
+    for lower, upper in zip(rules, rules[1:]):
+        if upper.e_min < lower.e_max:
+            raise ScienceError(
+                f"{name}: the rules for {num(lower.e_min)} to {num(lower.e_max)} eV "
+                f"and {num(upper.e_min)} to {num(upper.e_max)} eV overlap"
+            )
+    return tuple(rules)
 
 
 # ---- file readers -------------------------------------------------------------

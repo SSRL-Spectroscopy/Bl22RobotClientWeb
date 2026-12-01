@@ -4,7 +4,14 @@ import type { Me } from './auth'
 import { formatClock } from './format'
 import type { HelmEntry } from './live'
 
-type ParamDef = { name: string; label: string; kind: 'int' | 'name'; min: number | null; max: number | null }
+type ParamDef = {
+  name: string
+  label: string
+  kind: 'int' | 'number' | 'name' | 'words'
+  min: number | null
+  max: number | null
+}
+const isNumeric = (param: ParamDef) => param.kind === 'int' || param.kind === 'number'
 type CommandDef = { name: string; label: string; group: string; subsystem: string; params: ParamDef[] }
 type QueryDef = { name: string; label: string }
 type Catalogue = { motion_enabled: boolean; commands: CommandDef[]; queries: QueryDef[] }
@@ -189,7 +196,7 @@ function CommandForm({
     const args: Record<string, unknown> = {}
     for (const param of command.params) {
       const raw = values[param.name] ?? ''
-      args[param.name] = param.kind === 'int' ? Number(raw) : raw
+      args[param.name] = isNumeric(param) ? Number(raw) : raw
     }
     setSending(true)
     setError('')
@@ -215,7 +222,8 @@ function CommandForm({
         <label key={param.name}>
           {param.label}
           <input
-            type={param.kind === 'int' ? 'number' : 'text'}
+            type={isNumeric(param) ? 'number' : 'text'}
+            step={param.kind === 'number' ? 'any' : undefined}
             min={param.min ?? undefined}
             max={param.max ?? undefined}
             value={values[param.name] ?? ''}

@@ -84,6 +84,10 @@ class Command:
     # The command moves the motor named by the "motor" parameter to
     # "position": the motor interlock rules are checked first.
     motor_move: bool = False
+    # The command fills the ion chambers for the "energy" parameter: the
+    # runner looks the gases up in the gas rules and hands them to build() as
+    # "mix".
+    gas_for_energy: bool = False
 
     def clean_args(self, raw: dict) -> dict:
         unexpected = set(raw) - {p.name for p in self.params}
@@ -349,6 +353,20 @@ COMMANDS: dict[str, Command] = {
             build=lambda eq, a: "SAMPLE RETURN_FILTER",
             changes=(FILTER,),
             result=lambda eq, a: {FILTER: None},
+        ),
+        # By hand the operator names an energy; the gases come from the same
+        # rules a measurement run uses (config/gas_mixer).
+        Command(
+            name="fill_ion_chambers",
+            label="Fill ion chambers",
+            subsystem="BEAMLINE",
+            group="Beamline",
+            params=(Param("energy", "Energy (eV)", "number", **_ENERGY),),
+            check=_nothing,
+            build=lambda eq, a: f"BEAMLINE AUTO_GAS_FILL {a['mix']}",
+            changes=(),
+            result=lambda eq, a: {},
+            gas_for_energy=True,
         ),
         *_SEQUENCE_STEPS,
     )

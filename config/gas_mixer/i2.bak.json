@@ -1,0 +1,39 @@
+{
+  "fills": [
+    {
+      "energy_min_eV": 0,
+      "energy_max_eV": 7000,
+      "helium_bar": 0,
+      "nitrogen_bar": 2.1,
+      "argon_bar": 0
+    },
+    {
+      "energy_min_eV": 7000,
+      "energy_max_eV": 12000,
+      "helium_bar": 0,
+      "nitrogen_bar": 3.0,
+      "argon_bar": 0
+    },
+    {
+      "energy_min_eV": 12000,
+      "energy_max_eV": 18000,
+      "helium_bar": 0,
+      "nitrogen_bar": 2.0,
+      "argon_bar": 1.0
+    },
+    {
+      "energy_min_eV": 18000,
+      "energy_max_eV": 32000,
+      "helium_bar": 0,
+      "nitrogen_bar": 1.0,
+      "argon_bar": 2.0
+    },
+    {
+      "energy_min_eV": 32000,
+      "energy_max_eV": 100000,
+      "helium_bar": 0,
+      "nitrogen_bar": 1.0,
+      "argon_bar": 2.0
+    }
+  ]
+}

@@ -274,3 +274,43 @@ async def test_own_commands_are_not_mistaken_for_foreign_activity(rig):
     assert rig.equipment.value(REFERENCE) == "Co"
     assert rig.equipment.is_known(FRAME) and rig.equipment.is_known(FILTER)
     assert "foreign_activity" not in rig.actions()
+
+
+# ---- filling the ion chambers by hand -------------------------------------------
+
+
+async def test_fill_ion_chambers_looks_the_gases_up_for_the_energy(rig):
+    from pathlib import Path
+
+    from robotweb.science import Science
+
+    rig.runner._gas_mix = Science(Path(__file__).resolve().parents[2] / "config").gas_mix
+    await rig.runner.start("fill_ion_chambers", {"energy": 6000}, user="alice")
+    done = await rig.finished()
+    assert done["phase"] == "succeeded"
+    assert rig.sent() == [
+        "BEAMLINE AUTO_GAS_FILL HELIUM 1 NITROGEN 0.3 NITROGEN 2.63 NITROGEN 0 NITROGEN 3 NITROGEN 0 1000 2000 2000"
+    ]
+    # nothing the backend tracks is touched
+    assert all(rig.equipment.is_known(item) for item in (FRAME, REFERENCE, FILTER))
+
+
+async def test_fill_ion_chambers_is_refused_without_a_usable_energy_or_rules(rig):
+    rig.runner._gas_mix = lambda energy: "NITROGEN 1 NITROGEN 0 " * 3 + "2000 2000 2000"
+    for bad in ({}, {"energy": "6000"}, {"energy": 500}, {"energy": 50000}, {"energy": 6000, "mix": "ARGON 3"}):
+        with pytest.raises(CommandRefused):
+            await rig.runner.start("fill_ion_chambers", bad, user="alice")
+    rig.runner._gas_mix = None
+    with pytest.raises(CommandRefused, match="gas rules are not loaded"):
+        await rig.runner.start("fill_ion_chambers", {"energy": 6000}, user="alice")
+    assert rig.sent() == [] and not rig.runner.busy
+
+
+async def test_the_sequence_step_for_the_gas_fill_stays_closed_to_the_page(rig):
+    from robotweb.commands import COMMANDS
+
+    with pytest.raises(CommandRefused, match="only be sent by a sequence"):
+        await rig.runner.start("gas_fill", {"mix": "ARGON 3 ARGON 0"}, user="alice")
+    offered = COMMANDS["fill_ion_chambers"].describe()
+    assert COMMANDS["fill_ion_chambers"].manual and offered["group"] == "Beamline"
+    assert offered["params"] == [{"name": "energy", "label": "Energy (eV)", "kind": "number", "min": 1000.0, "max": 40000.0}]

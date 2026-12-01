@@ -252,7 +252,7 @@ The backend sends them straight to a mail server (SMTP) when `ROBOTWEB_SMTP_HOST
 
 ### Science rules
 
-`backend/src/robotweb/science.py` works out everything a measurement needs before anything moves. It reads four files in `config/` when the backend starts:
+`backend/src/robotweb/science.py` works out everything a measurement needs before anything moves. It reads these files in `config/` when the backend starts:
 
 | File | Content |
 |---|---|
@@ -260,6 +260,13 @@ The backend sends them straight to a mail server (SMTP) when `ROBOTWEB_SMTP_HOST
 | `xray_fluorescence_lines.csv` | Fluorescence lines per edge, for the SDD regions of interest |
 | `reference_foils.json` | Measured element and edge to reference foil. An element not listed uses its own foil. Edit this file to add elements. |
 | `fy_filters.json` | Measured element to the filter in front of the PIPS detector |
+| `gas_mixer/i0.json`, `i1.json`, `i2.json` | Gases of one ion chamber each (I0, I1, I2), by the mid energy of the scan |
+
+Each gas file holds a list `fills`. A rule gives `energy_min_eV`, `energy_max_eV` and the partial pressures `helium_bar`, `nitrogen_bar` and `argon_bar`; it applies from the lower energy up to, not including, the upper one. For an energy outside every rule of a file (below the first, above the last, or in a gap) the rule with the nearest range is used. From the three chosen rules the backend builds the argument of `BEAMLINE AUTO_GAS_FILL`: gas 1, pressure 1, gas 2, pressure 2 for each chamber, then the high voltage of each chamber, for example `HELIUM 1 NITROGEN 0.58 NITROGEN 3 NITROGEN 0 NITROGEN 1 ARGON 0.33 1000 2000 2000`. A chamber with one gas repeats that gas with pressure 0. The voltage is 2000 V, or 1000 V for a chamber with more than 0.5 bar of helium.
+
+The operator at the helm can also fill the chambers by hand: "Fill ion chambers" on the "Manual control" page takes an energy in eV (1000 to 40000), looks the gases up in the same files and sends the same command a measurement run would send for a scan around that energy. It is the only `BEAMLINE` process offered by hand.
+
+The files are checked at the start against what the control server's gas mixer accepts: at most two gases in a rule, at most 3.0 bar together, at least 0.8 bar for a single gas and at least 0.2 bar for the smaller part of a mixture. Rules of one file must not overlap.
 
 Edges are written as in the portal (`K`, `L1`, `L2`, `L3`) inside the backend and in the JSON files; the tables and the control server use `L-3`. The detune factor keeps the 0.45 cap at low energy, which the C# code overwrote. Eight sweeps per measurement.
 

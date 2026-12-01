@@ -140,7 +140,7 @@ The control server is simulated and hardware commands are switched on. The porta
 
 ### Science files
 
-`config/` holds the edge and fluorescence tables and two mappings that can be edited: `reference_foils.json` (which reference foil calibrates the mono for an element and edge) and `fy_filters.json` (which filter goes in front of the PIPS detector). They are read when the backend starts, and a mistake in one of them stops the start with a message naming the file. `config/motor_rules/` holds the motor interlock rules; keep it the same as the control server's copy.
+`config/` holds the edge and fluorescence tables and two mappings that can be edited: `reference_foils.json` (which reference foil calibrates the mono for an element and edge) and `fy_filters.json` (which filter goes in front of the PIPS detector). `config/gas_mixer/` holds one file per ion chamber (`i0.json`, `i1.json`, `i2.json`) with the helium, nitrogen and argon pressures for each energy range; the rules are described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). "Fill ion chambers" on the "Manual control" page fills them for an energy typed in, without a measurement run. They are read when the backend starts, and a mistake in one of them stops the start with a message naming the file. `config/motor_rules/` holds the motor interlock rules; keep it the same as the control server's copy.
 
 ### The measurement sequence
 

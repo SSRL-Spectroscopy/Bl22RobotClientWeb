@@ -15,7 +15,7 @@ import asyncio
 import itertools
 import logging
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from .audit import AuditLog
 from .commands import COMMANDS, QUERIES, Command, CommandRefused, slot_is_occupied
@@ -47,6 +47,7 @@ class CommandRunner:
         *,
         motion_enabled: bool,
         rules: MotorRules | None = None,
+        gas_mix: Callable[[float], str] | None = None,
         settle_s: float = 0.1,
         poll_s: float = 0.5,
         max_poll_failures: int = 10,
@@ -58,6 +59,7 @@ class CommandRunner:
         self._audit = audit
         self.motion_enabled = motion_enabled
         self._rules = rules
+        self._gas_mix = gas_mix
         self._settle_s = settle_s
         self._poll_s = poll_s
         self._max_poll_failures = max_poll_failures
@@ -171,6 +173,10 @@ class CommandRunner:
                     )
             if spec.motor_move:
                 await self._check_motor_rules(args["motor"], args["position"])
+            if spec.gas_for_energy:
+                if self._gas_mix is None:
+                    raise CommandRefused("The gas rules are not loaded, so the ion chambers cannot be filled.")
+                args = {**args, "mix": self._gas_mix(args["energy"])}
             text = spec.build(self._equipment, args)
             results = spec.result(self._equipment, args)
         except BaseException:

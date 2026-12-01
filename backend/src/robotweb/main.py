@@ -114,6 +114,7 @@ async def lifespan(app: FastAPI):
         audit,
         motion_enabled=settings.motion_commands_enabled,
         rules=app.state.motor_rules,
+        gas_mix=app.state.science.gas_mix,
     )
     app.state.equipment = equipment
     app.state.runner = runner
