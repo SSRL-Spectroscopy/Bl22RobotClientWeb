@@ -268,7 +268,7 @@ The operator at the helm can also fill the chambers by hand: "Fill ion chambers"
 
 The files are checked at the start against what the control server's gas mixer accepts: at most two gases in a rule, at most 3.0 bar together, at least 0.8 bar for a single gas and at least 0.2 bar for the smaller part of a mixture. Rules of one file must not overlap.
 
-Edges are written as in the portal (`K`, `L1`, `L2`, `L3`) inside the backend and in the JSON files; the tables and the control server use `L-3`. The detune factor keeps the 0.45 cap at low energy, which the C# code overwrote. Eight sweeps per measurement.
+Edges are written as in the portal (`K`, `L1`, `L2`, `L3`) inside the backend and in the JSON files; the tables and the control server use `L-3`. The detune factor keeps the 0.45 cap at low energy, which the C# code overwrote. Four sweeps per measurement, eight when the SDD is the detector.
 
 ### Monochromator crystal
 

@@ -26,6 +26,7 @@ from pathlib import Path
 
 # The control software decides the number of sweeps (instrument-api.md 4.2).
 SWEEPS = 4
+SWEEPS_SDD = 8  # the SDD counts less, so it gets more sweeps
 
 SI_111 = "Si-111"
 SI_220 = "Si-220"
@@ -243,7 +244,7 @@ class Science:
             e2=e2,
             scan_time=span / speed,
             scan_points=int(span / step),
-            sweeps=SWEEPS,
+            sweeps=SWEEPS_SDD if is_sdd else SWEEPS,
             detune_factor=detune_factor(mid, crystal),
             slit_v=slit_v,
             slit_h=slit_h,

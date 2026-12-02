@@ -75,7 +75,8 @@ def test_scan_settings(science):
     assert (sdd.roi1_min, sdd.roi1_size, sdd.roi2_min, sdd.roi2_size) == (784, 40, 764, 80)
     sdd_exafs = science.setup(measurement(detection="transmission_sdd", technique="exafs"), "Si-111")
     assert (sdd_exafs.scan_points, sdd_exafs.scan_time) == (2400, 240)
-    assert xanes.sweeps == 8
+    assert (xanes.sweeps, exafs.sweeps) == (4, 4)
+    assert (sdd.sweeps, sdd_exafs.sweeps) == (8, 8)  # more sweeps with the SDD
 
 
 def test_slits(science):

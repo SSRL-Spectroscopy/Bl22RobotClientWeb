@@ -212,7 +212,7 @@ async def test_the_step_tree_is_detailed_and_the_run_follows_it(rig):
         "Align the frame in the beam",
         "Left-A Fe K EXAFS transmission + sdd, unfocused: 6912 to 8112 eV, 8 sweeps of 240 s",
         "Ni K: reference foil Ni, optimise the beamline",
-        "Right-C Ni K EXAFS transmission, unfocused: 8133 to 9333 eV, 8 sweeps of 160 s",
+        "Right-C Ni K EXAFS transmission, unfocused: 8133 to 9333 eV, 4 sweeps of 160 s",
         "Return the frame to storage",
     ]
     assert [n["title"] for n in frame[1]["children"]] == [
@@ -251,8 +251,8 @@ async def test_the_step_tree_points_at_the_running_line(rig):
     running = [(depth, n["kind"], n["title"]) for depth, n in nodes if n["state"] == "running"]
     assert running == [
         (0, "section", "Frame KQZ-TBW from container 0, slot 9"),
-        (1, "section", "Right-C Ni K EXAFS transmission, unfocused: 8133 to 9333 eV, 8 sweeps of 160 s"),
-        (2, "line", "Scan Right-C Ni K EXAFS: 8 sweeps of 160 s"),
+        (1, "section", "Right-C Ni K EXAFS transmission, unfocused: 8133 to 9333 eV, 4 sweeps of 160 s"),
+        (2, "line", "Scan Right-C Ni K EXAFS: 4 sweeps of 160 s"),
     ]
     states = [n["state"] for _, n in nodes]
     assert states.index("running") > states.index("done") and "planned" in states[states.index("running"):]
@@ -288,11 +288,11 @@ async def test_a_failure_marks_the_line_and_leaves_the_rest_planned(rig):
     failed = [(n["kind"], n["title"]) for _, n in nodes if n["state"] == "failed"]
     assert failed == [
         ("section", "Frame KQZ-TBW from container 0, slot 9"),
-        ("section", "Right-C Ni K EXAFS transmission, unfocused: 8133 to 9333 eV, 8 sweeps of 160 s"),
-        ("line", "Scan Right-C Ni K EXAFS: 8 sweeps of 160 s"),
+        ("section", "Right-C Ni K EXAFS transmission, unfocused: 8133 to 9333 eV, 4 sweeps of 160 s"),
+        ("line", "Scan Right-C Ni K EXAFS: 4 sweeps of 160 s"),
     ]
     assert [n["title"] for _, n in nodes if n["state"] == "planned"][:2] == [
-        "Upload the 8 sweeps to the portal", "Report the measurement to the portal as done",
+        "Upload the 4 sweeps to the portal", "Report the measurement to the portal as done",
     ]
 
 
@@ -353,8 +353,8 @@ async def test_one_frame_two_edges(rig):
         "SAMPLE GET_FRAME 0 9",
         "SCAN CALIBRATE_ENERGY Ni K Si-111",
         "SAMPLE PLACE 8-SLOT RIGHT 3 FALSE",
-        "SCAN START_XAS_SCAN KQZ-TBW_RIGHT-C 8133 9333 160 4800 8",
-        f"SCAN POST_XAS_SCAN KQZ-TBW_RIGHT-C_002 8 {M3} 8 1 EXAFS Ni K TRANSMISSION UNFOCUSED",
+        "SCAN START_XAS_SCAN KQZ-TBW_RIGHT-C 8133 9333 160 4800 4",
+        f"SCAN POST_XAS_SCAN KQZ-TBW_RIGHT-C_002 4 {M3} 4 1 EXAFS Ni K TRANSMISSION UNFOCUSED",
         "SAMPLE RETURN_FRAME 0 9",
         "SAMPLE RETURN_REF Ni",
     ])
@@ -362,7 +362,7 @@ async def test_one_frame_two_edges(rig):
     assert in_order(sent, ["SAMPLE RETURN_REF Ni", "MOTOR MOVE SOL_VERT 25", "MOTOR MOVE PIPS_VERT 25"])
     assert sent[-1] == "MOTOR MOVE PIPS_VERT 25"
     assert sent.count("SAMPLE CALIBRATE_FRAME") == 1
-    assert sum("POST_XAS" in r for r in sent) == 16
+    assert sum("POST_XAS" in r for r in sent) == 12  # 8 sweeps with the SDD, 4 without
 
     assert rig.portal_writes() == [
         ("KQZ-TBW", "scheduled"),
@@ -429,7 +429,7 @@ async def test_tfy_measurement_gets_its_filter_and_raises_soller_and_pips(rig):
         "SAMPLE PLACE 8-CIRCLE LEFT 1 TRUE",
         "MOTOR MOVE SOL_VERT 132",
         "MOTOR MOVE PIPS_VERT 132",
-        "SCAN START_XAS_SCAN KQZ-TBW_LEFT-A 6912 8112 160 4800 8",
+        "SCAN START_XAS_SCAN KQZ-TBW_LEFT-A 6912 8112 160 4800 4",
         "SAMPLE RETURN_REF Fe",
         "SAMPLE RETURN_FILTER",
         # the run ends with the Soller slits and the PIPS parked
@@ -612,14 +612,14 @@ async def test_a_scan_without_beam_is_uploaded_and_only_the_scan_is_repeated(bea
     # both scans are uploaded: the interrupted one as batch 1, the repeated one
     # as batch 2 with the sweep numbers going on
     posts = [r.split() for r in sent if "POST_XAS_SCAN" in r]
-    assert len(posts) == 16
-    assert [(p[2], p[5], p[6]) for p in posts[:8]] == [(posts[0][2], str(n), "1") for n in range(1, 9)]
-    assert [(p[2], p[5], p[6]) for p in posts[8:]] == [(posts[8][2], str(n), "2") for n in range(9, 17)]
-    assert posts[0][2] != posts[8][2]
+    assert len(posts) == 8
+    assert [(p[2], p[5], p[6]) for p in posts[:4]] == [(posts[0][2], str(n), "1") for n in range(1, 5)]
+    assert [(p[2], p[5], p[6]) for p in posts[4:]] == [(posts[4][2], str(n), "2") for n in range(5, 9)]
+    assert posts[0][2] != posts[4][2]
     # nothing else of the measurement is done twice
     for once in ("SAMPLE PLACE", "SCHEDULER GET_PHOTO", "COLLECT_OFFSET"):
         assert sum(once in r for r in sent) == 1, once
-    between = sent[sent.index(" ".join(posts[7])) + 1:sent.index(" ".join(posts[8]))]
+    between = sent[sent.index(" ".join(posts[3])) + 1:sent.index(" ".join(posts[4]))]
     assert len(between) == 1 and "START_XAS_SCAN" in between[0]
     # the beamline is not optimised again after the beam came back
     assert sent.count("SCAN CALIBRATE_ENERGY Ni K Si-111") == 1
@@ -628,9 +628,9 @@ async def test_a_scan_without_beam_is_uploaded_and_only_the_scan_is_repeated(bea
     assert in_order(rig.log(), [
         "The beam was lost during the scan of Right-C Ni K EXAFS: it is uploaded, and the scan is repeated "
         "once the beam is back",
-        "Uploaded 8 sweeps of Right-C Ni K EXAFS as batch 1",
-        "Scan Right-C Ni K EXAFS again: 8 sweeps of 160 s",
-        "Uploaded 8 sweeps of Right-C Ni K EXAFS as batch 2",
+        "Uploaded 4 sweeps of Right-C Ni K EXAFS as batch 1",
+        "Scan Right-C Ni K EXAFS again: 4 sweeps of 160 s",
+        "Uploaded 4 sweeps of Right-C Ni K EXAFS as batch 2",
     ])
     assert [w for w in rig.portal_writes() if w[0] == M3] == [(M3, "done")]
 
