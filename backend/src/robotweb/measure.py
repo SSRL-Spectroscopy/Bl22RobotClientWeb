@@ -222,7 +222,10 @@ async def run(ctx: "Context", *, quick: bool = False) -> None:
         await _release(ctx, scheduled)
 
 
-async def _run_frame(ctx: "Context", item: dict, cut: str, quick: bool = False) -> None:
+async def _get_frame(ctx: "Context", item: dict) -> dict | None:
+    """Take the frame out of storage, report it loaded and check its barcode.
+    Returns what the portal holds for the frame, or None if the frame carries
+    another barcode: it is then back in its slot and marked as a mismatch."""
     barcode, container, slot = item["barcode"], item["container"], item["slot"]
     where = f"container {container}, slot {slot}"
     async with ctx.section("get", "Get the frame and check its barcode"):
@@ -243,7 +246,28 @@ async def _run_frame(ctx: "Context", item: dict, cut: str, quick: bool = False) 
             async with ctx.step("Report the frame to the portal as back in storage"):
                 await ctx.portal.set_frame_state(barcode, "internal_storage")
             ctx.queue.mark(barcode, "mismatch", note)
-            return
+            return None
+    return raw
+
+
+async def _return_frame(ctx: "Context", item: dict, state: str) -> None:
+    """Put the frame back in its slot and tell the portal. `state` is what
+    the queue then shows for the frame."""
+    barcode = item["barcode"]
+    where = f"container {item['container']}, slot {item['slot']}"
+    async with ctx.section("return", "Return the frame to storage"):
+        await ctx.command("return_frame", label=f"Return frame {barcode} to {where}")
+        async with ctx.step("Report the frame to the portal as back in storage"):
+            await ctx.portal.set_frame_state(barcode, "internal_storage")
+    ctx.queue.mark(barcode, state)
+    ctx.log(f"Frame {barcode} is complete and back in storage")
+
+
+async def _run_frame(ctx: "Context", item: dict, cut: str, quick: bool = False) -> None:
+    barcode = item["barcode"]
+    raw = await _get_frame(ctx, item)
+    if raw is None:
+        return
 
     # What the portal holds for each measurement (status, last batch and sweep).
     in_portal = {} if ctx.dry else {m["id"]: m for m in normalise_frame(raw)["measurements"]}
@@ -285,12 +309,7 @@ async def _run_frame(ctx: "Context", item: dict, cut: str, quick: bool = False) 
                 ctx.queue.mark_measurement(barcode, measurement["id"], "failed")
                 raise
 
-    async with ctx.section("return", "Return the frame to storage"):
-        await ctx.command("return_frame", label=f"Return frame {barcode} to {where}")
-        async with ctx.step("Report the frame to the portal as back in storage"):
-            await ctx.portal.set_frame_state(barcode, "internal_storage")
-    ctx.queue.mark(barcode, "done")
-    ctx.log(f"Frame {barcode} is complete and back in storage")
+    await _return_frame(ctx, item, "done")
 
 
 def _needs_exchange(ctx: "Context", setup: Setup) -> bool:

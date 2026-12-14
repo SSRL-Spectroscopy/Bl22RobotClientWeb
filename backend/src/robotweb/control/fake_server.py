@@ -12,7 +12,7 @@ import asyncio
 import contextlib
 from dataclasses import dataclass, field
 
-SUBSYSTEMS = ("MOTOR", "SAMPLE", "BEAMLINE", "SCAN")
+SUBSYSTEMS = ("MOTOR", "SAMPLE", "BEAMLINE", "SCAN", "IMAGE")
 
 # start command -> state name reported by GET_STATUS while it runs
 START_COMMANDS: dict[tuple[str, str], str] = {
@@ -36,6 +36,7 @@ START_COMMANDS: dict[tuple[str, str], str] = {
     ("SCAN", "CALIBRATE_ENERGY"): "CalibrateEnergy",
     ("SCAN", "START_XAS_SCAN"): "XasScan",
     ("SCAN", "START_XAS_FY_SCAN"): "XasFyScan",
+    ("IMAGE", "IMAGE_SAMPLE"): "Scan2DimSdd",
 }
 
 # Where the robot's first two joints and BOT_VERT are while it holds a frame
@@ -192,6 +193,8 @@ class FakeControlServer:
         if (subsystem, verb) in START_COMMANDS:
             if sub.state != "IDLE":
                 return [f"ERROR: FakeServer.{subsystem} busy with {sub.state}"]
+            if verb == "IMAGE_SAMPLE" and len(args) != 10:
+                return ["ERROR: FakeServer.IMAGE IMAGE_SAMPLE INVALID_NUMBER_OF_ARGUMENTS"]
             if verb == "GET_FRAME" and len(args) == 2:
                 self.held = (int(args[0]), int(args[1]))
                 self.joints[0], self.joints[1], self.positions["BOT_VERT"] = _HOLDING

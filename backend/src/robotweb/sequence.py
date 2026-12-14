@@ -35,7 +35,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import measure
+from . import imaging, measure
 from .audit import AuditLog
 from .commands import COMMANDS, CommandRefused
 from .control.client import ControlConnectionError
@@ -426,6 +426,14 @@ def _check_measure(engine: "SequenceEngine") -> None:
         raise SequenceError(str(exc)) from exc
 
 
+def _check_image(engine: "SequenceEngine") -> None:
+    _need_empty_robot(engine.equipment)
+    try:
+        imaging.check(engine)
+    except measure.MeasureError as exc:
+        raise SequenceError(str(exc)) from exc
+
+
 def _need_empty_robot(equipment: EquipmentState) -> None:
     if not equipment.is_known(FRAME):
         raise SequenceError("The backend does not know whether the robot holds a frame. Declare it first.")
@@ -458,6 +466,14 @@ SEQUENCES: dict[str, Sequence] = {
             "optimised already.",
             _check_measure,
             measure.run_quick,
+        ),
+        Sequence(
+            "image",
+            "Image the queue",
+            "Takes a 2D image of every queued sample, once per element and edge, with the beamline optimised "
+            "as for an EXAFS scan. Runs no XANES or EXAFS scan and reports no measurement to the portal.",
+            _check_image,
+            imaging.run,
         ),
         Sequence(
             "cleanup",

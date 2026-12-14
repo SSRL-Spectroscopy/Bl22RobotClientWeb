@@ -186,6 +186,7 @@ The engine is in `backend/src/robotweb/sequence.py`. A sequence is a coroutine t
 | Clean up | Returns the frame, then the reference foil, then the FY filter, as far as they are loaded, and ends with the Soller slits and the PIPS parked (`SOL_VERT` and `PIPS_VERT` at 25; they are moved only if they are not there). Needs all three to be known. Can be started with nothing loaded, to park the two. Started only by an operator. |
 
 | Measure the queue | Runs every queued measurement, frame by frame. See below. |
+| Image the queue | Takes a 2D image of every queued sample. See below. |
 
 ### The step tree
 
@@ -197,6 +198,19 @@ The page shows the steps of a sequence as a numbered tree (`backend/src/robotweb
 - A sequence must reach the outside world only through its `Context`, and must give every request whose answer decides what happens next a `dry=` answer, or its plan will be wrong.
 
 The tree is published under its own state key (`sequence_outline`) and stays on the page after the run, until the next sequence starts.
+
+### The imaging sequence
+
+"Image the queue", in `backend/src/robotweb/imaging.py`. A sequence of its own: it runs no XANES or EXAFS scan and changes no measurement in the portal. It shares its steps with the measurement sequence.
+
+1. Every queued frame is reported to the portal as `scheduled`, then `loaded` and `internal_storage` as it comes and goes. The frame is fetched and its barcode checked.
+2. Every sample is imaged once per element and edge the portal lists for it among the queued measurements, whatever their state. Two measurements of the same sample, element and edge give one image.
+3. For every element and edge the reference foil is exchanged and the beamline optimised, as for an EXAFS scan with the SDD and an unfocused beam. The frame is aligned once.
+4. The image: `IMAGE IMAGE_SAMPLE <barcode> <plate> <position> <energy> <isSDD> <isFocused> <element> <edge> <maxBeamVert> <maxBeamHor>`, for example `IMAGE IMAGE_SAMPLE KQZ-TBW 8-CIRCLE LEFT-A 7612 1 0 Fe K 1.076936 4.242641`. The energy is 500 eV above the edge; the two beam sizes are the vertical and horizontal slits of that EXAFS scan; always with the SDD and never focused, for now. The edge is written as in the tables (`L-3`). The control server places the sample, moves the SDD in, sets slits and mono, takes and stores the image and parks the SDD; the backend follows it with `IMAGE GET_STATUS`.
+5. If the beam was lost during an imaging, it is repeated once the beam is back.
+6. The frame goes back and shows as "imaged" in the queue; its measurements stay queued, so "Measure the queue" can follow.
+
+The start is refused for what the control server would refuse: an image energy outside 5000 to 32000 eV (an edge below 4500 eV), a plate other than 8-circle and 8-slot (the gas plate has no left and right side), a barcode not like `AAA-AAA`.
 
 ### The measurement sequence
 

@@ -67,6 +67,7 @@ const FRAME_STATES: Record<string, string> = {
   scheduled: '○ scheduled',
   loaded: '▶ on the robot',
   done: '● complete',
+  imaged: '● imaged',
 }
 const MEASUREMENT_STATES: Record<string, string> = {
   running: '▶ running',

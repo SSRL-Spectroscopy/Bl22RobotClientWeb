@@ -19,7 +19,7 @@ async def test_publishes_every_subsystem():
 
         assert delay == 1.0  # everything idle
         assert store.get("control")["connected"] is True
-        for name in ("MOTOR", "SAMPLE", "BEAMLINE", "SCAN"):
+        for name in ("MOTOR", "SAMPLE", "BEAMLINE", "SCAN", "IMAGE"):
             entry = store.get(f"subsystem.{name}")
             assert entry["connected"] and entry["state"] == "IDLE" and not entry["failed"]
         assert server.requests == [
@@ -27,6 +27,7 @@ async def test_publishes_every_subsystem():
             "SAMPLE GET_STATUS",
             "BEAMLINE GET_STATUS",
             "SCAN GET_STATUS",
+            "IMAGE GET_STATUS",
         ]
 
 

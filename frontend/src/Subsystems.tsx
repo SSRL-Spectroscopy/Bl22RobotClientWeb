@@ -1,7 +1,7 @@
 import { formatClock } from './format'
 import type { SubsystemEntry } from './live'
 
-const SUBSYSTEMS = ['MOTOR', 'SAMPLE', 'BEAMLINE', 'SCAN'] as const
+const SUBSYSTEMS = ['MOTOR', 'SAMPLE', 'BEAMLINE', 'SCAN', 'IMAGE'] as const
 
 type Kind = 'offline' | 'failed' | 'busy' | 'idle'
 

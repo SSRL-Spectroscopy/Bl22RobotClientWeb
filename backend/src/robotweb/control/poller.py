@@ -15,7 +15,7 @@ from .protocol import ProtocolError, SubsystemStatus, parse_status
 
 log = logging.getLogger(__name__)
 
-SUBSYSTEMS = ("MOTOR", "SAMPLE", "BEAMLINE", "SCAN")
+SUBSYSTEMS = ("MOTOR", "SAMPLE", "BEAMLINE", "SCAN", "IMAGE")
 
 
 def subsystem_key(name: str) -> str:
