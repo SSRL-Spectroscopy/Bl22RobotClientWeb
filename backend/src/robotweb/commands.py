@@ -287,8 +287,8 @@ _SEQUENCE_STEPS = (
         Param("roi1_min", "ROI 1 start", "int", 0, 100000), Param("roi1_size", "ROI 1 size", "int", 1, 100000),
         Param("roi2_min", "ROI 2 start", "int", 0, 100000), Param("roi2_size", "ROI 2 size", "int", 1, 100000),
     ),
-    # The control server places the sample for the image itself, so the robot
-    # moves the frame: if it fails, the backend no longer knows where it is.
+    # The robot moves the frame for the image, point by point: if it fails,
+    # the backend no longer knows where the frame is.
     _step(
         "image_sample", "Image sample", "IMAGE",
         "IMAGE IMAGE_SAMPLE {barcode} {plate} {position} {energy} {sdd} {focused} {element} {edge} "
@@ -300,6 +300,12 @@ _SEQUENCE_STEPS = (
         Param("element", "Element", "name"), Param("edge", "Edge", "name"),
         Param("slit_v", "Largest vertical beam", "number", 0.0, 10.0),
         Param("slit_h", "Largest horizontal beam", "number", 0.0, 10.0),
+        check=_check_frame_held, changes=(FRAME,), result=lambda eq, a: {FRAME: eq.value(FRAME)},
+    ),
+    # Moves the sample to where the last image shows it and sets the slits.
+    # The control server keeps the result of the last IMAGE_SAMPLE for it.
+    _step(
+        "place_beam", "Place beam by the image", "IMAGE", "IMAGE PLACE_BEAM",
         check=_check_frame_held, changes=(FRAME,), result=lambda eq, a: {FRAME: eq.value(FRAME)},
     ),
 )

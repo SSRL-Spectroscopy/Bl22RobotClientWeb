@@ -148,6 +148,8 @@ The control server is simulated and hardware commands are switched on. The porta
 
 "Measure the queue (speed up)" is the same run without the beamline optimisation (gas fill, detune, optimisation slits, table alignment, gain, mono calibration) and without the frame alignment, for a beamline that is optimised already. The reference foil and the FY filter are still exchanged and each measurement still sets its own slits and gain.
 
+"Measure the queue (image alignment)" is the full run with one addition: right after a sample is placed it is imaged with the SDD, and the control server then moves the sample to where the image shows it and sets the slits. The measurement does not set the slits itself after that.
+
 "Image the queue" takes a 2D image of every queued sample, once per element and edge, with the beamline optimised as for an EXAFS scan. It runs no scan and changes no measurement in the portal, so the same queue can be measured afterwards.
 
 To record the raw exchange with the control server (every request and answer, including the status polling), tick "Log the control server exchange" in the sequence view. It is off by default and after every backend restart; each time it is switched on a new file is started in `data/exchange/`. E-mail addresses are masked, and the log switches itself off when a file reaches 200 MB.

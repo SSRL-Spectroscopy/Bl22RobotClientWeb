@@ -13,10 +13,18 @@ measurement sequence (measure.py) and shares its steps:
 - every sample is imaged once per element and edge the portal lists for it,
   whatever the state of those measurements.
 
-The control server does the imaging itself (IMAGE IMAGE_SAMPLE): it places
-the sample, moves the SDD in, sets the slits and the mono, takes the image,
-stores it and parks the SDD again. If the beam was lost during it, the
-imaging is repeated once the beam is back.
+For every image the sample is placed in the beam, OPTIC_VERT set for the
+unfocused beam and the SDD moved in (DET_X, then DET_Y); afterwards the SDD
+is parked again (DET_Y, then DET_X). In between the control server does the
+imaging (IMAGE IMAGE_SAMPLE): it sets the slits and the mono, takes the image
+and stores it. If the beam was lost during it, the imaging alone is repeated
+once the beam is back.
+
+This module also holds the image alignment of "Measure the queue (image
+alignment)" (agreed on 2026-12-15): the measurement sequence, in which every
+sample is imaged right after it was placed, and the control server then moves
+it to where the image shows it and sets the slits (IMAGE PLACE_BEAM). The
+measurement does not set the slits itself after that.
 """
 
 import re
@@ -36,13 +44,17 @@ ABOVE_EDGE_EV = 500.0
 # What IMAGE IMAGE_SAMPLE accepts.
 ENERGY_MIN, ENERGY_MAX = 5000.0, 32000.0
 BEAM_MAX_MM = 10.0
+# Where the SDD stands for an image: further out than for a scan (DET_Y_IN).
+DET_Y_IMAGE = 80.0
 _BARCODE = re.compile(r"^[A-Z]{3}-[A-Z]{3}$")
 _POSITION = re.compile(r"^(LEFT|RIGHT)-[A-H]$")
-# Plate types as the control server writes them. It images these two only:
-# the gas plate has no left and right side.
-_PLATES = {"8-circle": "8-CIRCLE", "8-slot": "8-SLOT"}
-# Always with the SDD and never focused, for now.
-_IS_SDD, _IS_FOCUSED = 1, 0
+# Plate types as IMAGE IMAGE_SAMPLE writes them. The portal lists the samples
+# of a gas plate on the left side.
+_PLATES = {"8-circle": "8-CIRCLE", "8-slot": "8-SLOT", "8-circle-gas": "8-CIRCLE-GAS"}
+# Always with the SDD, for now.
+_IS_SDD = 1
+# The largest horizontal beam the image alignment may choose, in mm.
+ALIGN_BEAM_H_MM = 8.0
 
 _SKIPPED_FRAME_STATES = {"mismatch"}
 
@@ -66,9 +78,13 @@ def _targets(science, item: dict) -> list[dict]:
     return targets
 
 
-def image_args(barcode: str, m: dict, s: Setup) -> dict:
+def image_args(barcode: str, m: dict, s: Setup, *, align: bool = False) -> dict:
     """The parameters of the image_sample command (commands.py). Refuses
-    what the control server would refuse, in words an operator can act on."""
+    what the control server would refuse, in words an operator can act on.
+
+    For "Image the queue" the beam is unfocused and the largest beam is the
+    slits of the setup. For the image alignment (align) the beam is that of
+    the measurement and the largest horizontal beam is ALIGN_BEAM_H_MM."""
     what = f"{m['position']} {s.element} {s.edge}"
     if not _BARCODE.fullmatch(barcode):
         raise MeasureError(f"Frame {barcode}: the control server images frames with a barcode like AAA-AAA only.")
@@ -84,14 +100,15 @@ def image_args(barcode: str, m: dict, s: Setup) -> dict:
             f"{what}: the image would be taken at {energy:.0f} eV, and the control server images "
             f"between {ENERGY_MIN:.0f} and {ENERGY_MAX:.0f} eV only."
         )
-    if not (0 <= s.slit_v <= BEAM_MAX_MM and 0 <= s.slit_h <= BEAM_MAX_MM):
-        raise MeasureError(f"{what}: the slits of its EXAFS scan are outside 0 to {BEAM_MAX_MM:.0f} mm.")
+    slit_h = ALIGN_BEAM_H_MM if align else s.slit_h
+    if not (0 <= s.slit_v <= BEAM_MAX_MM and 0 <= slit_h <= BEAM_MAX_MM):
+        raise MeasureError(f"{what}: the slits of its scan are outside 0 to {BEAM_MAX_MM:.0f} mm.")
     return {
         "barcode": barcode, "plate": plate, "position": position, "energy": energy,
-        "sdd": _IS_SDD, "focused": _IS_FOCUSED,
+        "sdd": _IS_SDD, "focused": int(align and s.is_focused),
         # the edge as the tables of the control server write it (K, L-3)
         "element": s.element, "edge": table_edge(s.edge),
-        "slit_v": s.slit_v, "slit_h": s.slit_h,
+        "slit_v": s.slit_v, "slit_h": slit_h,
     }
 
 
@@ -208,10 +225,27 @@ async def _run_frame(ctx: "Context", item: dict, cut: str) -> None:
 
 
 async def _image(ctx: "Context", barcode: str, m: dict, s: Setup) -> None:
-    """Image one sample. An imaging during which the beam was lost is
-    repeated, until one ran with beam throughout."""
+    """Image one sample: place it, move the SDD in, image, park the SDD. An
+    imaging during which the beam was lost is repeated, the imaging only,
+    until one ran with beam throughout."""
     args = image_args(barcode, m, s)
-    what = f"{m['position']} {s.element} {s.edge}"
+    await ctx.command(
+        "place_sample", {"where": measure.place_argument(m)}, label=f"Place sample {m['position']} of {barcode}"
+    )
+    await _shoot(ctx, args, f"{m['position']} {s.element} {s.edge}")
+
+
+async def _shoot(ctx: "Context", args: dict, what: str) -> None:
+    """Image the sample that stands in the beam: OPTIC_VERT for the beam of
+    the image, the SDD in, the image, the SDD parked."""
+    # The Soller slits and the PIPS must be parked whenever the SDD moves.
+    await measure._motor(ctx, "SOL_VERT", sci.SOL_VERT_PARKED)
+    await measure._motor(ctx, "PIPS_VERT", sci.PIPS_VERT_PARKED)
+    # Where it stands during a measurement with that beam. The frame
+    # alignment leaves it parked.
+    await measure._motor(ctx, "OPTIC_VERT", sci.OPTIC_VERT_CAP if args["focused"] else sci.OPTIC_VERT_PIPE)
+    await measure._motor(ctx, "DET_X", sci.DET_X_IN)
+    await measure._motor(ctx, "DET_Y", DET_Y_IMAGE)
     again = ""
     while True:
         losses = ctx.beam_losses
@@ -221,4 +255,33 @@ async def _image(ctx: "Context", barcode: str, m: dict, s: Setup) -> None:
             break
         ctx.log(f"The beam was lost during the imaging of {what}: it is repeated once the beam is back", "error")
         again = " again"
+    await measure._motor(ctx, "DET_Y", sci.DET_Y_PARKED)
+    await measure._motor(ctx, "DET_X", sci.DET_X_PARKED)
     ctx.log(f"Imaged {what}")
+
+
+# ---- the measurement sequence with image alignment ----------------------------------
+
+
+def check_measure(engine: "SequenceEngine") -> None:
+    """Raises MeasureError if "Measure the queue (image alignment)" cannot
+    start now: what stops the measurement sequence, and any sample the
+    control server would refuse to image."""
+    measure.check(engine)
+    cut = engine.crystal.cut
+    for item in measure._frames_to_run(engine.queue.items):
+        for m in measure._open_measurements(item):
+            image_args(item["barcode"], m, engine.science.setup(m, cut), align=True)
+
+
+async def run_measure(ctx: "Context") -> None:
+    ctx.log("Image alignment: every sample is imaged after it was placed, then moved and the slits set by the image")
+    await measure.run(ctx, after_place=_align_by_image)
+
+
+async def _align_by_image(ctx: "Context", barcode: str, m: dict, s: Setup) -> None:
+    """Right after the sample was placed: image it with the beam of the
+    measurement, then let the control server move the sample to where the
+    image shows it and set the slits."""
+    await _shoot(ctx, image_args(barcode, m, s, align=True), f"{m['position']} {s.element} {s.edge}")
+    await ctx.command("place_beam", label="Move the sample and set the slits by the image")

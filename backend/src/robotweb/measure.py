@@ -172,7 +172,10 @@ async def run_quick(ctx: "Context") -> None:
     await run(ctx, quick=True)
 
 
-async def run(ctx: "Context", *, quick: bool = False) -> None:
+async def run(ctx: "Context", *, quick: bool = False, after_place=None) -> None:
+    """`after_place(ctx, barcode, measurement, setup)` runs right after a
+    sample was placed and has to set the slits: the measurement then does not
+    set them itself (imaging.py: the image alignment)."""
     cut = ctx.crystal.cut
     if cut is None:
         raise MeasureError("The crystal values are not known.")
@@ -203,7 +206,7 @@ async def run(ctx: "Context", *, quick: bool = False) -> None:
             await _schedule(ctx, item["barcode"], scheduled)
             where = f"container {item['container']}, slot {item['slot']}"
             async with ctx.section(f"frame:{item['barcode']}", f"Frame {item['barcode']} from {where}"):
-                await _run_frame(ctx, item, cut, quick)
+                await _run_frame(ctx, item, cut, quick, after_place)
             scheduled.discard(item["barcode"])
         async with ctx.section("end", "Return the reference foil and the FY filter, park the Soller slits and the PIPS"):
             await _return_foil_and_filter(ctx)
@@ -263,7 +266,7 @@ async def _return_frame(ctx: "Context", item: dict, state: str) -> None:
     ctx.log(f"Frame {barcode} is complete and back in storage")
 
 
-async def _run_frame(ctx: "Context", item: dict, cut: str, quick: bool = False) -> None:
+async def _run_frame(ctx: "Context", item: dict, cut: str, quick: bool = False, after_place=None) -> None:
     barcode = item["barcode"]
     raw = await _get_frame(ctx, item)
     if raw is None:
@@ -304,7 +307,7 @@ async def _run_frame(ctx: "Context", item: dict, cut: str, quick: bool = False) 
                 aligned = True
             try:
                 async with ctx.section(f"m:{measurement['id']}", _title(measurement, setup)):
-                    measured = await _measure(ctx, item, measurement, setup, in_portal)
+                    measured = await _measure(ctx, item, measurement, setup, in_portal, after_place)
             except BaseException:
                 ctx.queue.mark_measurement(barcode, measurement["id"], "failed")
                 raise
@@ -385,7 +388,9 @@ async def _align_frame(ctx: "Context") -> None:
         await ctx.command("move_mono", {"energy": energy}, label=f"Move the mono back to {energy:.0f} eV")
 
 
-async def _measure(ctx: "Context", item: dict, m: dict, s: Setup, portal_measurements: dict) -> bool:
+async def _measure(
+    ctx: "Context", item: dict, m: dict, s: Setup, portal_measurements: dict, after_place=None
+) -> bool:
     """Measure once. A scan during which the beam was lost is uploaded and
     then repeated, the scan only, until one ran with beam throughout."""
     barcode = item["barcode"]
@@ -397,6 +402,8 @@ async def _measure(ctx: "Context", item: dict, m: dict, s: Setup, portal_measure
     await ctx.command(
         "place_sample", {"where": place_argument(m)}, label=f"Place sample {m['position']} of {barcode}"
     )
+    if after_place is not None:
+        await after_place(ctx, barcode, m, s)
     if s.is_tfy and s.fy_filter:
         await _motor(ctx, "SOL_VERT", sci.SOL_VERT_FY)
     if s.is_tfy:
@@ -407,7 +414,8 @@ async def _measure(ctx: "Context", item: dict, m: dict, s: Setup, portal_measure
     ctx.log("Sample photo taken")
     await _motor(ctx, "OPTIC_VERT", sci.OPTIC_VERT_CAP if s.is_focused else sci.OPTIC_VERT_PIPE)
 
-    await _slits(ctx, s.slit_v, s.slit_h)
+    if after_place is None:
+        await _slits(ctx, s.slit_v, s.slit_h)
     await _gain(ctx, s)
     await ctx.command("collect_offsets", label="Collect offsets")
 

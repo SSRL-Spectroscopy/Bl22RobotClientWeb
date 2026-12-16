@@ -37,6 +37,7 @@ START_COMMANDS: dict[tuple[str, str], str] = {
     ("SCAN", "START_XAS_SCAN"): "XasScan",
     ("SCAN", "START_XAS_FY_SCAN"): "XasFyScan",
     ("IMAGE", "IMAGE_SAMPLE"): "Scan2DimSdd",
+    ("IMAGE", "PLACE_BEAM"): "ImageSamplePlace",
 }
 
 # Where the robot's first two joints and BOT_VERT are while it holds a frame

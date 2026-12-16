@@ -434,6 +434,14 @@ def _check_image(engine: "SequenceEngine") -> None:
         raise SequenceError(str(exc)) from exc
 
 
+def _check_measure_image(engine: "SequenceEngine") -> None:
+    _need_empty_robot(engine.equipment)
+    try:
+        imaging.check_measure(engine)
+    except measure.MeasureError as exc:
+        raise SequenceError(str(exc)) from exc
+
+
 def _need_empty_robot(equipment: EquipmentState) -> None:
     if not equipment.is_known(FRAME):
         raise SequenceError("The backend does not know whether the robot holds a frame. Declare it first.")
@@ -466,6 +474,14 @@ SEQUENCES: dict[str, Sequence] = {
             "optimised already.",
             _check_measure,
             measure.run_quick,
+        ),
+        Sequence(
+            "measure_image",
+            "Measure the queue (image alignment)",
+            "Like \"Measure the queue\", but every sample is imaged right after it was placed; the control "
+            "server then moves the sample to where the image shows it and sets the slits.",
+            _check_measure_image,
+            imaging.run_measure,
         ),
         Sequence(
             "image",

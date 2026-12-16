@@ -186,6 +186,7 @@ The engine is in `backend/src/robotweb/sequence.py`. A sequence is a coroutine t
 | Clean up | Returns the frame, then the reference foil, then the FY filter, as far as they are loaded, and ends with the Soller slits and the PIPS parked (`SOL_VERT` and `PIPS_VERT` at 25; they are moved only if they are not there). Needs all three to be known. Can be started with nothing loaded, to park the two. Started only by an operator. |
 
 | Measure the queue | Runs every queued measurement, frame by frame. See below. |
+| Measure the queue (image alignment) | The measurement run, with every sample imaged after it was placed and then positioned, slits included, by that image. See below. |
 | Image the queue | Takes a 2D image of every queued sample. See below. |
 
 ### The step tree
@@ -206,11 +207,24 @@ The tree is published under its own state key (`sequence_outline`) and stays on 
 1. Every queued frame is reported to the portal as `scheduled`, then `loaded` and `internal_storage` as it comes and goes. The frame is fetched and its barcode checked.
 2. Every sample is imaged once per element and edge the portal lists for it among the queued measurements, whatever their state. Two measurements of the same sample, element and edge give one image.
 3. For every element and edge the reference foil is exchanged and the beamline optimised, as for an EXAFS scan with the SDD and an unfocused beam. The frame is aligned once.
-4. The image: `IMAGE IMAGE_SAMPLE <barcode> <plate> <position> <energy> <isSDD> <isFocused> <element> <edge> <maxBeamVert> <maxBeamHor>`, for example `IMAGE IMAGE_SAMPLE KQZ-TBW 8-CIRCLE LEFT-A 7612 1 0 Fe K 1.076936 4.242641`. The energy is 500 eV above the edge; the two beam sizes are the vertical and horizontal slits of that EXAFS scan; always with the SDD and never focused, for now. The edge is written as in the tables (`L-3`). The control server places the sample, moves the SDD in, sets slits and mono, takes and stores the image and parks the SDD; the backend follows it with `IMAGE GET_STATUS`.
-5. If the beam was lost during an imaging, it is repeated once the beam is back.
+4. The image: `IMAGE IMAGE_SAMPLE <barcode> <plate> <position> <energy> <isSDD> <isFocused> <element> <edge> <maxBeamVert> <maxBeamHor>`, for example `IMAGE IMAGE_SAMPLE KQZ-TBW 8-CIRCLE LEFT-A 7612 1 0 Fe K 1.076936 4.242641`. The energy is 500 eV above the edge; the two beam sizes are the vertical and horizontal slits of that EXAFS scan; always with the SDD and never focused, for now. The edge is written as in the tables (`L-3`). Before it the backend places the sample (`SAMPLE PLACE`), parks `SOL_VERT` and `PIPS_VERT`, moves `OPTIC_VERT` to 73 for the unfocused beam (the frame alignment leaves it parked) and moves the SDD in, `DET_X` to 200 and then `DET_Y` to 80. The control server sets slits and mono, takes and stores the image; the backend follows it with `IMAGE GET_STATUS`. Afterwards the backend parks the SDD, `DET_Y` to 130 and then `DET_X` to 0.
+5. If the beam was lost during an imaging, the `IMAGE IMAGE_SAMPLE` command alone is repeated once the beam is back; the sample stays placed and the SDD stays in.
 6. The frame goes back and shows as "imaged" in the queue; its measurements stay queued, so "Measure the queue" can follow.
 
-The start is refused for what the control server would refuse: an image energy outside 5000 to 32000 eV (an edge below 4500 eV), a plate other than 8-circle and 8-slot (the gas plate has no left and right side), a barcode not like `AAA-AAA`.
+The start is refused for what the control server would refuse: an image energy outside 5000 to 32000 eV (an edge below 4500 eV), a plate other than 8-circle, 8-slot and 8-circle-gas, a barcode not like `AAA-AAA`.
+
+### The measurement sequence with image alignment
+
+"Measure the queue (image alignment)", `run_measure` in `backend/src/robotweb/imaging.py`. It is the measurement sequence with one addition, right after every sample placement (`SAMPLE PLACE`):
+
+1. `SOL_VERT` and `PIPS_VERT` are parked: they must be parked whenever `DET_X` or `DET_Y` move.
+2. `OPTIC_VERT` goes where it stands during the measurement: 148 for a focused beam, 73 otherwise.
+3. The SDD moves in, `DET_X` to 200 and then `DET_Y` to 80.
+4. `IMAGE IMAGE_SAMPLE` at 500 eV above the edge, always with the SDD, `isFocused` as the measurement, `maxBeamVert` the vertical slit of the measurement and `maxBeamHor` 8. Repeated alone if the beam was lost during it.
+5. The SDD is parked, `DET_Y` to 130 and then `DET_X` to 0.
+6. `IMAGE PLACE_BEAM`: the control server moves the sample to where the image shows it and sets the slits. It keeps the result of the last image for this.
+
+The measurement then goes on as usual (Soller slits and PIPS for TFY, photo, gain, offsets, scan), but without its own slit command before the offsets. Every measurement gets its own image, gas plates included. The start is refused for a sample the control server would not image (image energy outside 5000 to 32000 eV, barcode not like `AAA-AAA`). A failed image or `PLACE_BEAM` stops the run like any other failure.
 
 ### The measurement sequence
 
